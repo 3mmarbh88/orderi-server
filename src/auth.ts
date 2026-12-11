@@ -204,6 +204,70 @@ export function registerAuthRoutes(
   app: Express,
   db: SupabaseClient | null
 ) {
+  // Store only the fields Muse is allowed to read; callers cannot write account IDs.
+  app.get("/api/auth/muse-filter-settings", async (req: Request, res: Response) => {
+    if (!db) return res.status(503).json({ success: false, error: "Supabase is not configured." });
+    try {
+      const auth = await requireAuth(req, res, db);
+      if (!auth) return;
+      const { data, error } = await db.from("captain_settings").select("settings")
+        .eq("captain_id", auth.captain.id).maybeSingle();
+      if (error) return res.status(503).json({ success: false, error: "تعذر قراءة إعدادات الفلتر." });
+      const settings = data?.settings || {};
+      return res.json({ success: true, filter: {
+        customResponseTemplate: settings.customResponseTemplate || "",
+        broadcastReplayTemplate: settings.broadcastReplayTemplate || "",
+        broadcastDefaultDoneText: settings.broadcastDefaultDoneText || "(تم) ✅",
+        broadcastIncludeQuote: settings.broadcastIncludeQuote !== false,
+        allowAccessibilityAutoOutreach: settings.allowAccessibilityAutoOutreach === true,
+        whatsAppBridgeEnabled: settings.whatsAppBridgeEnabled === true,
+        preferBridgeOutreach: settings.preferBridgeOutreach === true
+      }});
+    } catch {
+      return res.status(500).json({ success: false, error: "تعذر قراءة إعدادات الفلتر." });
+    }
+  });
+
+  app.put("/api/auth/muse-filter-settings", async (req: Request, res: Response) => {
+    if (!db) return res.status(503).json({ success: false, error: "Supabase is not configured." });
+    try {
+      const auth = await requireAuth(req, res, db);
+      if (!auth) return;
+      const input = req.body?.filter;
+      if (!input || typeof input !== "object" || Array.isArray(input)) {
+        return res.status(400).json({ success: false, error: "بيانات إعدادات الفلتر غير صالحة." });
+      }
+      const customResponseTemplate = String(input.customResponseTemplate || "");
+      const broadcastReplayTemplate = String(input.broadcastReplayTemplate || "");
+      const broadcastDefaultDoneText = String(input.broadcastDefaultDoneText || "(تم) ✅");
+      if (customResponseTemplate.length > 1000 || broadcastReplayTemplate.length > 1000 || broadcastDefaultDoneText.length > 200) {
+        return res.status(400).json({ success: false, error: "قالب الرد أطول من الحد المسموح." });
+      }
+      const { data: current, error: readError } = await db.from("captain_settings").select("settings")
+        .eq("captain_id", auth.captain.id).maybeSingle();
+      if (readError) return res.status(503).json({ success: false, error: "تعذر حفظ إعدادات الفلتر." });
+      const settings = {
+        ...(current?.settings || {}),
+        customResponseTemplate,
+        broadcastReplayTemplate,
+        broadcastDefaultDoneText,
+        broadcastIncludeQuote: input.broadcastIncludeQuote !== false,
+        allowAccessibilityAutoOutreach: input.allowAccessibilityAutoOutreach === true,
+        whatsAppBridgeEnabled: input.whatsAppBridgeEnabled === true,
+        preferBridgeOutreach: input.preferBridgeOutreach === true
+      };
+      const { error } = await db.from("captain_settings").upsert({
+        captain_id: auth.captain.id,
+        settings,
+        updated_at: new Date().toISOString()
+      }, { onConflict: "captain_id" });
+      if (error) return res.status(503).json({ success: false, error: "تعذر حفظ إعدادات الفلتر." });
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ success: false, error: "تعذر حفظ إعدادات الفلتر." });
+    }
+  });
+
   /*
    * REGISTER
    */
