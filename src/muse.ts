@@ -6,7 +6,7 @@ import { getAuthenticatedCaptain } from "./auth.js";
 type CaptainAuth = { captain: any; token: string };
 type MuseAuth = { captainId: string; tokenId: string; scopes: string[] };
 
-const TOKEN_SCOPES = ["orders:read", "messages:read", "orders:write:pending-approval", "whatsapp:send:pending-approval"];
+const TOKEN_SCOPES = ["orders:read", "orders:write:pending-approval", "whatsapp:send:pending-approval"];
 const MAX_PAGE_SIZE = 50;
 const APPROVAL_TTL_MS = 5 * 60 * 1000;
 
