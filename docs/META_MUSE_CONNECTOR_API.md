@@ -22,7 +22,7 @@ Status: implementation branch only. Do not configure production Muse access unti
 | GET /api/muse/v1/orders | Muse token | List only this captain's orders |
 | GET /api/muse/v1/orders/:id | Muse token | Read one order owned by this captain |
 | GET /api/muse/v1/filter-settings | Muse token | Read only reply-template and outreach policy fields |
-| GET /api/muse/v1/messages | Muse token | Deliberately returns BRIDGE_MESSAGE_ADAPTER_REQUIRED until a safe Bridge adapter exists |
+| GET /api/muse/v1/messages | Not granted | Message access is withheld until a safe Bridge adapter exists |
 | POST /api/muse/v1/approvals | Muse token | Create a pending request; no side effect |
 | POST /api/muse/v1/approvals/:id/confirm | Orderi session | Record the human approval; does not execute the action |
 
