@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderSavedReply } from "../src/muse.js";
+import { hashApprovalPayload, renderSavedReply } from "../src/muse.js";
 
 test("accept reply uses the saved Orderi template and trusted pickup area", () => {
   assert.equal(renderSavedReply("accept", {
@@ -24,4 +24,27 @@ test("empty templates block instead of generating text", () => {
 test("unknown and incomplete placeholders block the reply", () => {
   assert.throws(() => renderSavedReply("accept", { customResponseTemplate: "رد {phone}" }, { from_area: "المنامة" }), /ORDERI_TEMPLATE_PLACEHOLDER_UNSUPPORTED/);
   assert.throws(() => renderSavedReply("accept", { customResponseTemplate: "رد {area}" }, {}), /ORDERI_TEMPLATE_CONTEXT_MISSING:area/);
+});
+
+
+test("approval payload hashes are independent of JSON object key order", () => {
+  const first = {
+    type: "reply_accept",
+    orderId: "ord-123",
+    context: { to: "الرفاع", from: "المنامة" },
+    flags: ["private", "approved-only"]
+  };
+  const reordered = {
+    flags: ["private", "approved-only"],
+    context: { from: "المنامة", to: "الرفاع" },
+    orderId: "ord-123",
+    type: "reply_accept"
+  };
+  assert.equal(hashApprovalPayload(first), hashApprovalPayload(reordered));
+});
+
+test("approval payload hashes change when an approved field is tampered with", () => {
+  const original = { type: "reply_accept", orderId: "ord-123", recipient: "97333333333", renderedText: "أنا في المنامة" };
+  const tampered = { ...original, recipient: "97339999999" };
+  assert.notEqual(hashApprovalPayload(original), hashApprovalPayload(tampered));
 });
