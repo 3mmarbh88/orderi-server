@@ -1,0 +1,232 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Orderi Meta Muse Connector",
+    "version": "0.1.0",
+    "description": "Account-scoped Orderi read API and approval-request API. Side-effect execution is intentionally not implemented."
+  },
+  "servers": [
+    {
+      "url": "https://orderi-server.onrender.com"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "MuseBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Opaque connector token"
+      },
+      "OrderiBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Orderi session"
+      }
+    }
+  },
+  "paths": {
+    "/api/muse/v1/health": {
+      "get": {
+        "security": [
+          {
+            "MuseBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Connector is valid and account-bound"
+          }
+        }
+      }
+    },
+    "/api/muse/v1/orders": {
+      "get": {
+        "security": [
+          {
+            "MuseBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Orders owned by the authenticated captain"
+          }
+        }
+      }
+    },
+    "/api/muse/v1/orders/{id}": {
+      "get": {
+        "security": [
+          {
+            "MuseBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One owned order"
+          },
+          "404": {
+            "description": "Not found in this account"
+          }
+        }
+      }
+    },
+    "/api/muse/v1/filter-settings": {
+      "get": {
+        "security": [
+          {
+            "MuseBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only reply template settings"
+          }
+        }
+      }
+    },
+    "/api/muse/v1/messages": {
+      "get": {
+        "security": [
+          {
+            "MuseBearer": []
+          }
+        ],
+        "responses": {
+          "503": {
+            "description": "Bridge message adapter is not enabled"
+          }
+        }
+      }
+    },
+    "/api/muse/v1/approvals": {
+      "post": {
+        "security": [
+          {
+            "MuseBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "orderId"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "close_order",
+                      "reopen_order",
+                      "reply_accept",
+                      "reply_completion"
+                    ]
+                  },
+                  "orderId": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Pending approval created; no side effect"
+          }
+        }
+      }
+    },
+    "/api/muse/v1/approvals/{id}/confirm": {
+      "post": {
+        "security": [
+          {
+            "OrderiBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Human approval recorded; execution not performed"
+          }
+        }
+      }
+    },
+    "/api/muse/v1/connect": {
+      "post": {
+        "security": [
+          {
+            "OrderiBearer": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "One-time connector token returned"
+          }
+        }
+      }
+    },
+    "/api/muse/v1/connect/revoke": {
+      "post": {
+        "security": [
+          {
+            "OrderiBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active connector tokens revoked"
+          }
+        }
+      }
+    }
+  }
+}
