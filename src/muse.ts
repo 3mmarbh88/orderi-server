@@ -64,7 +64,7 @@ async function requireMuse(req: Request, res: Response, db: SupabaseClient, scop
   return { captainId: String(data.captain_id), tokenId: String(data.id), scopes };
 }
 
-function renderSavedReply(kind: "accept" | "completion", filter: Record<string, any>, order: Record<string, any>): string {
+export function renderSavedReply(kind: "accept" | "completion", filter: Record<string, any>, order: Record<string, any>): string {
   const template = String(kind === "accept" ? filter.customResponseTemplate || "" : filter.broadcastReplayTemplate || "");
   if (!template.trim()) throw new Error(kind === "accept" ? "ORDERI_ACCEPT_TEMPLATE_MISSING" : "ORDERI_COMPLETION_TEMPLATE_MISSING");
   const values: Record<string, string> = kind === "accept"
@@ -216,6 +216,29 @@ export function registerMuseRoutes(app: Express, db: SupabaseClient | null) {
     }).select("id,request_type,order_id,payload,payload_hash,status,expires_at").single();
     if (error || !approval) return jsonError(res, 503, "APPROVAL_STORAGE_UNAVAILABLE", "تعذر حفظ طلب الموافقة.");
     return res.status(201).json({ success: true, approval, note: "لا ينفذ هذا الطلب أي إرسال أو تعديل. يجب تأكيده من واجهة Orderi الموثقة." });
+  });
+
+
+  app.get("/api/muse/v1/approvals/pending", async (req, res) => {
+    const auth = await requireCaptain(req, res, db);
+    if (!auth) return;
+    const { data, error } = await db.from("muse_approvals")
+      .select("id,request_type,order_id,payload,payload_hash,status,expires_at,created_at")
+      .eq("captain_id", auth.captain.id).eq("status", "pending")
+      .gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(30);
+    if (error) return jsonError(res, 503, "APPROVAL_INBOX_UNAVAILABLE", "تعذر تحميل طلبات الموافقة.");
+    return res.json({ success: true, approvals: data || [] });
+  });
+
+  app.post("/api/muse/v1/approvals/:id/reject", async (req, res) => {
+    const auth = await requireCaptain(req, res, db);
+    if (!auth) return;
+    const { data, error } = await db.from("muse_approvals")
+      .update({ status: "rejected" }).eq("id", req.params.id)
+      .eq("captain_id", auth.captain.id).eq("status", "pending")
+      .gt("expires_at", new Date().toISOString()).select("id,status").maybeSingle();
+    if (error || !data) return jsonError(res, 409, "APPROVAL_NOT_PENDING", "طلب الموافقة غير موجود أو انتهت صلاحيته.");
+    return res.json({ success: true, approval: data });
   });
 
   // Human confirmation is accepted only with the user's Orderi session, never with a Muse token.
