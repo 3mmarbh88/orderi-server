@@ -114,7 +114,7 @@ async function getCaptainById(
   return data;
 }
 
-async function getAuthenticatedCaptain(
+export async function getAuthenticatedCaptain(
   req: Request,
   db: SupabaseClient
 ) {
