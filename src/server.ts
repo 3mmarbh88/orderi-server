@@ -1,5 +1,6 @@
 import { registerAuthRoutes } from "./auth.js";
 import { registerAdminRoutes } from "./admin.js";
+import { registerMuseRoutes } from "./muse.js";
 import express, { Request, Response } from "express";
 import dotenv from "dotenv";
 import QRCode from "qrcode";
@@ -65,6 +66,7 @@ const db: SupabaseClient | null =
     : null;
 registerAuthRoutes(app, db);
 registerAdminRoutes(app, db);
+registerMuseRoutes(app, db);
 /* =========================================================
    SSE CLIENTS
 ========================================================= */
