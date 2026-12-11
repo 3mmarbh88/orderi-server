@@ -29,6 +29,12 @@ async function requireCaptain(req: Request, res: Response, db: SupabaseClient): 
     jsonError(res, 401, "ORDERI_AUTH_REQUIRED", "سجّل الدخول إلى Orderi أولاً.");
     return null;
   }
+  const expiresAt = auth.captain?.expires_at ? Date.parse(auth.captain.expires_at) : null;
+  if (auth.captain?.is_activated === false ||
+      (expiresAt !== null && (!Number.isFinite(expiresAt) || expiresAt <= Date.now()))) {
+    jsonError(res, 403, "ORDERI_LICENSE_INACTIVE", "يلزم أن يكون ترخيص Orderi نشطاً لربط Muse.");
+    return null;
+  }
   return auth as CaptainAuth;
 }
 
