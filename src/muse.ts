@@ -14,6 +14,29 @@ function sha256(value: string): string {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
+// JSONB may reorder object keys on storage/retrieval. Canonicalize before hashing
+// so approval integrity checks remain stable across the database round trip.
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort().map((key) =>
+      `${JSON.stringify(key)}:${canonicalJson(record[key])}`
+    ).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+export function hashApprovalPayload(payload: Record<string, any>): string {
+  return sha256(canonicalJson(payload));
+}
+
+function hasActiveLicense(captain: Record<string, any> | null | undefined): boolean {
+  if (!captain || captain.is_activated !== true || !captain.expires_at) return false;
+  const expiry = Date.parse(String(captain.expires_at));
+  return Number.isFinite(expiry) && expiry > Date.now();
+}
+
 function bearer(req: Request): string {
   const header = String(req.headers.authorization || "");
   return header.startsWith("Bearer ") ? header.slice(7).trim() : "";
@@ -29,9 +52,7 @@ async function requireCaptain(req: Request, res: Response, db: SupabaseClient): 
     jsonError(res, 401, "ORDERI_AUTH_REQUIRED", "سجّل الدخول إلى Orderi أولاً.");
     return null;
   }
-  const expiresAt = auth.captain?.expires_at ? Date.parse(auth.captain.expires_at) : null;
-  if (auth.captain?.is_activated === false ||
-      (expiresAt !== null && (!Number.isFinite(expiresAt) || expiresAt <= Date.now()))) {
+  if (!hasActiveLicense(auth.captain)) {
     jsonError(res, 403, "ORDERI_LICENSE_INACTIVE", "يلزم أن يكون ترخيص Orderi نشطاً لربط Muse.");
     return null;
   }
@@ -48,7 +69,8 @@ async function requireMuse(req: Request, res: Response, db: SupabaseClient, scop
     .select("id,captain_id,scopes,expires_at,revoked_at")
     .eq("token_hash", sha256(rawToken))
     .maybeSingle();
-  if (error || !data || data.revoked_at || !data.expires_at || Date.parse(data.expires_at) <= Date.now()) {
+  const tokenExpiry = data?.expires_at ? Date.parse(String(data.expires_at)) : Number.NaN;
+  if (error || !data || data.revoked_at || !Number.isFinite(tokenExpiry) || tokenExpiry <= Date.now()) {
     jsonError(res, 401, "MUSE_TOKEN_INVALID", "رمز Muse منتهي أو ملغى.");
     return null;
   }
@@ -61,8 +83,7 @@ async function requireMuse(req: Request, res: Response, db: SupabaseClient, scop
     .select("id,is_activated,expires_at")
     .eq("id", data.captain_id)
     .maybeSingle();
-  if (captainError || !captain || captain.is_activated === false ||
-      (captain.expires_at && Date.parse(captain.expires_at) <= Date.now())) {
+  if (captainError || !hasActiveLicense(captain)) {
     jsonError(res, 403, "ORDERI_ACCOUNT_INACTIVE", "حساب Orderi غير نشط أو انتهت صلاحيته.");
     return null;
   }
@@ -208,7 +229,7 @@ export function registerMuseRoutes(app: Express, db: SupabaseClient | null) {
       }
     }
 
-    const payloadHash = sha256(JSON.stringify(payload));
+    const payloadHash = hashApprovalPayload(payload);
     const expiresAt = new Date(Date.now() + APPROVAL_TTL_MS).toISOString();
     const { data: approval, error } = await db.from("muse_approvals").insert({
       captain_id: auth.captainId,
@@ -252,11 +273,15 @@ export function registerMuseRoutes(app: Express, db: SupabaseClient | null) {
     const auth = await requireCaptain(req, res, db);
     if (!auth) return;
     const { data: pending, error: readError } = await db.from("muse_approvals")
-      .select("id,payload_hash,status,expires_at")
+      .select("id,payload,payload_hash,status,expires_at")
       .eq("id", req.params.id).eq("captain_id", auth.captain.id).maybeSingle();
     if (readError || !pending) return jsonError(res, 404, "APPROVAL_NOT_FOUND", "طلب الموافقة غير موجود.");
-    if (pending.status !== "pending" || Date.parse(pending.expires_at) <= Date.now()) {
+    const approvalExpiry = Date.parse(String(pending.expires_at || ""));
+    if (pending.status !== "pending" || !Number.isFinite(approvalExpiry) || approvalExpiry <= Date.now()) {
       return jsonError(res, 409, "APPROVAL_EXPIRED_OR_USED", "انتهت صلاحية طلب الموافقة أو تم استخدامه.");
+    }
+    if (!pending.payload || hashApprovalPayload(pending.payload) !== pending.payload_hash) {
+      return jsonError(res, 409, "APPROVAL_PAYLOAD_INTEGRITY_FAILED", "تم تغيير بيانات طلب الموافقة أو تعذر التحقق منها؛ لن يتم اعتماده.");
     }
     const { data: updated, error } = await db.from("muse_approvals")
       .update({ status: "approved", approved_at: new Date().toISOString(), approved_by: auth.captain.id })
